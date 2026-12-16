@@ -76,6 +76,8 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 install -CodexOnly
 
 The Code tab in the Claude Desktop app does not use the settings above. It needs its own setting, which you import once in the app. The install writes a file for this, `traceforce-claude-desktop.json`, next to the script. The file holds no key. The app reads the key from the same safe place as Claude Code.
 
+If you have only Claude Desktop, add `--claude-only` (Mac) or `-ClaudeOnly` (Windows) to the install command.
+
 If the install finds Claude Desktop, it prints these steps with the full path of the file.
 
 1. In Claude Desktop, open **Help → Troubleshooting → Enable Developer Mode**. On Windows, open the menu (☰) at the top left first.
