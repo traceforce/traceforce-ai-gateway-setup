@@ -2,7 +2,13 @@
 
 This setup sends your AI coding tools through Traceforce's test gateway on Apigee. Traceforce checks each prompt for sensitive data, such as API keys and government ID numbers. A prompt with sensitive data is blocked at the gateway and never reaches the AI model.
 
-**You need:** a Mac or Windows laptop, the tools you use (Claude Code, Claude Desktop, Codex) already installed, and the access key that Traceforce sends you separately. Keep the key private.
+**You need:** a Mac or Windows laptop, the tools you use (Claude Code, Claude Desktop, Codex) already installed, and the trial access key below.
+
+**Trial access key:**
+
+```text
+Xf1UGEBq6W70B1w2LjngcXoeR6jVisAh3tPnr2amHKGOFbwG
+```
 
 ## 1. Claude Code and Codex: run the script
 
@@ -37,7 +43,7 @@ Claude Desktop does not read the script's settings. Set it once in the app:
 4. Set these fields:
    - Credential kind: **Static API key**
    - Gateway base URL: `https://34-160-202-203.nip.io/anthropic`
-   - Gateway API key: your access key
+   - Gateway API key: the trial access key above
    - Gateway auth scheme: **x-api-key**
 5. Click **Test connection**. It should turn green.
 6. Click **Apply Changes**, then **Save & Restart**. At sign-in, choose the gateway option.
