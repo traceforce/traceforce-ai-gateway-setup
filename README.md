@@ -9,7 +9,7 @@ The script finds which of the two tools you have and sets up each one. Setup tak
 **What you need**
 
 - A Mac or a Windows laptop.
-- Claude Code, Codex, or both, already installed.
+- Claude Code, Claude Desktop, Codex, or any mix of them, already installed.
 - The access key from Traceforce. Traceforce sends it to you separately. Keep it private.
 
 ## 2. Set up
@@ -72,9 +72,30 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 install -ClaudeOnly
 powershell -ExecutionPolicy Bypass -File .\setup.ps1 install -CodexOnly
 ```
 
+### Claude Desktop (Code tab)
+
+The Code tab in the Claude Desktop app does not use the settings above. It needs its own setting, which you import once in the app. The install writes a file for this, `traceforce-claude-desktop.json`, next to the script. The file holds no key. The app reads the key from the same safe place as Claude Code.
+
+If the install finds Claude Desktop, it prints these steps with the full path of the file.
+
+1. In Claude Desktop, open **Help → Troubleshooting → Enable Developer Mode**. On Windows, open the menu (☰) at the top left first.
+2. Open **Developer → Configure Third-Party Inference…**
+3. At the top right, open the configuration menu and choose **Import configuration…**. Pick `traceforce-claude-desktop.json`.
+4. Click **Apply Changes**, then **Save & Restart** (or **Relaunch now**).
+5. When the app opens again, choose the third-party (gateway) option to sign in.
+
+If you don't see **Configure Third-Party Inference…**, update Claude Desktop and try again.
+
+To undo, run the uninstall command in section 4. Then do one of these:
+
+- In Claude Desktop, sign out, then choose the Anthropic (Claude account) sign-in.
+- Or quit Claude Desktop and move this folder somewhere else. Then reopen the app.
+  - Mac: `~/Library/Application Support/Claude-3p/configLibrary`
+  - Windows: `%LOCALAPPDATA%\Claude-3p\configLibrary`
+
 ## 3. Check it works
 
-First, send any normal prompt in Claude Code or Codex. It should work as it always does.
+First, send any normal prompt in Claude Code, Claude Desktop or Codex. It should work as it always does.
 
 Next, paste this prompt. The key in it is **fake**. It was made up for this test and only looks like an Amazon Web Services (AWS) access key. Never test with a real key or password.
 
@@ -97,6 +118,8 @@ ERROR: {"error": {"message": "[Traceforce - Blocked] API key detected in prompt.
 ```
 
 The words after `[Traceforce - Blocked]` can differ a little. Look for the tag, and check that the AI model gave no answer.
+
+For more prompts to try, such as made-up Philippine government ID numbers, see [PROMPTS.md](PROMPTS.md).
 
 
 To run the script's own checks again at any time, use these commands from the folder that holds the script.
@@ -131,7 +154,7 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 uninstall
 
 If you used the ZIP, run the same command from the `traceforce-ai-gateway-setup-main` folder instead.
 
-This removes the saved key and the gateway settings. Quit and reopen Claude Code and Codex. They go back to how they were before.
+This removes the saved key, the gateway settings and the Claude Desktop file. Quit and reopen Claude Code and Codex. They go back to how they were before. For Claude Desktop, also follow the undo steps in "Claude Desktop (Code tab)" above.
 
 ## 5. Good to know
 
@@ -139,7 +162,7 @@ This removes the saved key and the gateway settings. Quit and reopen Claude Code
 - The script changes only your own settings files. For Claude Code, that is `settings.json` in the `.claude` folder in your home folder. For Codex, it is `config.toml` in the `.codex` folder. The script saves a backup copy of each file first. Your other settings stay as they are.
 - It works with or without Traceforce Scout. On a laptop with Scout, Scout may block a prompt before it leaves the laptop. You see the same `[Traceforce - Blocked]` message.
 - If Traceforce's check is down, the gateway refuses the request and shows a clear message. Nothing reaches the AI model unchecked.
-- The script covers Claude Code in the terminal or an editor, and Codex (command line and the ChatGPT app). The Code tab inside the Claude Desktop app needs a separate setting in the app. Ask Traceforce if you need it.
+- The script covers Claude Code in the terminal or an editor, the Code tab in Claude Desktop (after you import the file), and Codex (command line and the ChatGPT app).
 - This is an evaluation setup on Traceforce's test gateway. It is not the final production setup.
 
 

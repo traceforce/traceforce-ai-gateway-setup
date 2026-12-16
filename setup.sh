@@ -17,6 +17,9 @@
 #   - Codex: ~/.codex/config.toml (or $CODEX_HOME/config.toml): a top-level model_provider line
 #     and a [model_providers.traceforce] table, each between "# >>> Traceforce AI Gateway" marker
 #     lines. An existing top-level model_provider line is commented out; uninstall restores it.
+#   - Claude Desktop (Code tab): writes traceforce-claude-desktop.json next to this script (or in
+#     the current folder) for you to import in the app. The app's own files are never touched.
+#     The file holds no key: the app reads it from the Keychain item above.
 #   A timestamped backup of each file is written before it changes.
 # It never touches Claude Code's managed settings or /etc/codex, which Traceforce Scout owns.
 # The key is never written to disk in plain text and never passed on a command line.
@@ -36,6 +39,10 @@ CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
 CODEX_CFG="$CODEX_DIR/config.toml"
 CODEX_APP_CLI="/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
 CODEX_MANAGED_DIR="/etc/codex"   # Scout-managed: read only, never written
+DESKTOP_APP="${TF_DESKTOP_APP:-/Applications/Claude.app}"   # override only for testing
+DESKTOP_NAME="traceforce-claude-desktop.json"
+DESKTOP_3P_LIB="$HOME/Library/Application Support/Claude-3p/configLibrary"   # the app's own; never touched
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 err()  { printf 'ERROR: %s\n' "$*" >&2; }
@@ -158,6 +165,70 @@ claude_unconfigure() {
   cur=$(json get "$SETTINGS" env.ANTHROPIC_BASE_URL)
   if [ -n "$cur" ] && { [ "$owned" = 1 ] || [ "$cur" = "$GATEWAY_URL" ]; }; then
     json del "$SETTINGS" env.ANTHROPIC_BASE_URL; info "Removed env.ANTHROPIC_BASE_URL from $SETTINGS."
+  fi
+}
+
+# ---- Claude Desktop (Code tab) ---------------------------------------------------
+# Desktop ignores settings.json. It takes a gateway only from its own third-party configuration,
+# which the user imports in the app's window. This writes that file (flat JSON keys, the format of
+# the app's "JSON config" export). No key goes in it: the app runs /usr/bin/security to read it.
+desktop_found() { [ -d "$DESKTOP_APP" ]; }
+desktop_json() { # where install writes the file: TF_DESKTOP_JSON, else next to the script, else here
+  if [ -n "${TF_DESKTOP_JSON:-}" ]; then printf '%s\n' "$TF_DESKTOP_JSON"
+  elif [ -w "$SCRIPT_DIR" ]; then printf '%s\n' "$SCRIPT_DIR/$DESKTOP_NAME"
+  else printf '%s\n' "$PWD/$DESKTOP_NAME"; fi
+}
+
+cat >"$TMP/desktop.js" <<'EOF'
+ObjC.import('Foundation');
+function run(argv) {
+  const [path, url, helper, ...args] = argv;
+  const cfg = {
+    inferenceProvider: 'gateway',
+    inferenceGatewayBaseUrl: url,
+    inferenceGatewayAuthScheme: 'x-api-key',
+    inferenceCredentialKind: 'helper-script',
+    inferenceCredentialHelper: helper,
+    inferenceCredentialHelperArgs: args,
+    inferenceCredentialHelperTtlSec: 3600
+  };
+  const ok = $(JSON.stringify(cfg, null, 2) + '\n').writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
+  if (!ok) throw new Error('could not write ' + path);
+  return '';
+}
+EOF
+
+desktop_configure() {
+  local f; f=$(desktop_json)
+  # The app refuses helper arguments that hold a double quote, a percent sign or a control character.
+  case "$SERVICE$ACCOUNT" in *[\"%[:cntrl:]]*) warn "the Keychain service or account name has a character Claude Desktop refuses, so $DESKTOP_NAME was not written."; return 0 ;; esac
+  osascript -l JavaScript "$TMP/desktop.js" "$f" "$GATEWAY_URL" /usr/bin/security \
+    find-generic-password -s "$SERVICE" -a "$ACCOUNT" -w >/dev/null || die "could not write $f"
+  DESKTOP_FILE=$f
+  info "Wrote $f (for Claude Desktop; it holds no key)."
+}
+
+desktop_steps() {
+  info "  Claude Desktop (Code tab): it does not read the settings above. Set it up once in the app:"
+  info "    1. In Claude Desktop, open Help > Troubleshooting > Enable Developer Mode."
+  info "    2. Open Developer > Configure Third-Party Inference..."
+  info "    3. At the top right, open the configuration menu and choose Import configuration... Pick this file:"
+  info "         $DESKTOP_FILE"
+  info "    4. Click Apply Changes, then Save & Restart (or Relaunch now)."
+  info "    5. When the app opens again, choose the third-party (gateway) option to sign in."
+}
+
+desktop_unconfigure() {
+  local f removed=0
+  for f in "${TF_DESKTOP_JSON:-}" "$SCRIPT_DIR/$DESKTOP_NAME" "$PWD/$DESKTOP_NAME"; do
+    [ -n "$f" ] && [ -f "$f" ] || continue
+    rm -f "$f"; removed=1; info "Deleted $f."
+  done
+  if desktop_found || [ "$removed" = 1 ]; then
+    info "Claude Desktop: if you imported the Traceforce configuration, switch the app back in one of two ways:"
+    info "  - Sign out, then choose the Anthropic (Claude account) sign-in."
+    info "  - Or quit Claude Desktop, then move this folder somewhere else and reopen the app:"
+    info "      $DESKTOP_3P_LIB"
   fi
 }
 
@@ -378,6 +449,7 @@ check_block() { # label code
   esac
 }
 
+DESKTOP_FILE=""
 FAILED=0; CLAUDE_RESULT="not tested"; CODEX_RESULT="not tested"
 
 test_claude() {
@@ -500,12 +572,14 @@ cmd_install() {
 
   [ "$do_claude" = 1 ] && claude_configure
   [ "$do_codex" = 1 ] && codex_configure
+  [ "$ONLY" = codex ] || desktop_configure
 
   [ "$skip_test" = 1 ] || { info ""; run_tests "$do_claude" "$do_codex"; }
   info ""
   info "Done. Set up: $([ "$do_claude" = 1 ] && printf 'Claude Code ')$([ "$do_codex" = 1 ] && printf 'Codex')"
   [ "$do_claude" = 1 ] && info "  Claude Code: quit and reopen it. Its /status screen should show the gateway URL."
   [ "$do_codex" = 1 ] && info "  Codex: quit and reopen the Codex CLI and the ChatGPT app. Codex reads config.toml only when it starts."
+  [ -n "$DESKTOP_FILE" ] && desktop_found && desktop_steps
   info "To undo: $0 uninstall"
   [ "$FAILED" = 0 ] || die "the settings are written, but a gateway check failed (see above)."
 }
@@ -528,6 +602,7 @@ cmd_test() {
 cmd_uninstall() {
   claude_unconfigure
   codex_unconfigure
+  desktop_unconfigure
   if keychain_delete; then info "Deleted the Keychain item \"$SERVICE\"."; else info "No Keychain item to delete."; fi
   info "Claude Code goes back to its normal sign-in. Quit and reopen it."
   info "Codex goes back to its previous provider. Quit and reopen the Codex CLI and the ChatGPT app."
@@ -544,6 +619,10 @@ cmd_status() {
   info "  Key helper:     $([ "$helper" = "$HELPER" ] && echo "set by this script" || echo "${helper:-<not set>}")"
   info "  Scout on Mac:   $([ -r "$MANAGED" ] && echo "yes (managed settings found; left untouched)" || echo no)"
   check_conflicts
+  info ""
+  info "Claude Desktop"
+  info "  App:            $(desktop_found && echo "found ($DESKTOP_APP)" || echo "not found")"
+  info "  Import file:    $([ -f "$(desktop_json)" ] && desktop_json || echo "<not written>")"
   info ""
   info "Codex"
   info "  Config file:    $CODEX_CFG"

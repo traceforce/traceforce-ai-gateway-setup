@@ -18,6 +18,9 @@ What it changes, and nothing else:
     model_provider line and a [model_providers.traceforce] table, each between
     "# >>> Traceforce AI Gateway" marker lines. An existing top-level model_provider line is
     commented out; uninstall restores it.
+  - Claude Desktop (Code tab): writes traceforce-claude-desktop.json next to this script (or in
+    the current folder) for you to import in the app. The app's own files are never touched.
+    The file holds no key: the app runs get-key.ps1 to read it.
   A timestamped backup of each file is written before it changes.
 It never touches Claude Code's or Codex's managed settings, which Traceforce Scout owns.
 The key is never written to disk in plain text and never passed on a command line.
@@ -52,6 +55,9 @@ $HelperFile = Join-Path $StoreDir 'get-key.ps1'
 $Helper     = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ($HelperFile -replace '\\', '/') + '"'
 # Codex runs its auth command directly (no shell), so it gets the full path and an argument list.
 $PowerShellExe = if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe' } else { 'powershell.exe' }
+$DesktopName = 'traceforce-claude-desktop.json'
+$Desktop3pLib = Join-Path $LocalData 'Claude-3p\configLibrary'   # the app's own; never touched
+$ScriptDir  = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 $Utf8NoBom  = New-Object System.Text.UTF8Encoding($false)
 $Utf8Bom    = New-Object System.Text.UTF8Encoding($true)
 
@@ -204,6 +210,65 @@ function Invoke-ClaudeUnconfigure {
     if (@($env_.PSObject.Properties).Count -eq 0) { $s.PSObject.Properties.Remove('env') }
   }
   Write-Json $Settings $s
+}
+
+# ---- Claude Desktop (Code tab) -------------------------------------------------
+# Desktop ignores settings.json. It takes a gateway only from its own third-party configuration,
+# which the user imports in the app's window. This writes that file (flat JSON keys, the format of
+# the app's "JSON config" export). No key goes in it: the app runs get-key.ps1 to read it.
+function Test-DesktopFound {
+  if ($env:TF_DESKTOP_APP) { return (Test-Path -LiteralPath $env:TF_DESKTOP_APP) }   # override only for testing
+  if (Test-Path -LiteralPath (Join-Path $LocalData 'AnthropicClaude')) { return $true }
+  if ($OnWindows) {   # Microsoft Store install
+    try { if (Get-AppxPackage -Name '*Claude*' -ErrorAction Stop | Select-Object -First 1) { return $true } } catch { }
+  }
+  return $false
+}
+function Get-DesktopJsonPath {   # TF_DESKTOP_JSON, else next to the script, else the current folder
+  if ($env:TF_DESKTOP_JSON) { return $env:TF_DESKTOP_JSON }
+  $p = Join-Path $ScriptDir $DesktopName
+  $probe = Join-Path $ScriptDir ('.tf-write-test-' + [guid]::NewGuid().ToString('N'))
+  try { [IO.File]::WriteAllText($probe, ''); Remove-Item -LiteralPath $probe -Force; return $p }
+  catch { return (Join-Path (Get-Location).Path $DesktopName) }
+}
+$script:DesktopFile = ''
+function Invoke-DesktopConfigure {
+  $f = Get-DesktopJsonPath
+  $helperPath = [IO.Path]::GetFullPath($HelperFile)
+  $cfg = [ordered]@{
+    inferenceProvider               = 'gateway'
+    inferenceGatewayBaseUrl         = $GatewayUrl
+    inferenceGatewayAuthScheme      = 'x-api-key'
+    inferenceCredentialKind         = 'helper-script'
+    inferenceCredentialHelper       = $helperPath
+    inferenceCredentialHelperWindows = $helperPath
+    inferenceCredentialHelperTtlSec = 3600
+  }
+  [IO.File]::WriteAllText($f, (($cfg | ConvertTo-Json -Depth 5) + "`n"), $Utf8NoBom)
+  $script:DesktopFile = $f
+  Info "Wrote $f (for Claude Desktop; it holds no key)."
+}
+function Show-DesktopSteps {
+  Info '  Claude Desktop (Code tab): it does not read the settings above. Set it up once in the app:'
+  Info '    1. In Claude Desktop, open the menu at the top left, then Help > Troubleshooting > Enable Developer Mode.'
+  Info '    2. Open Developer > Configure Third-Party Inference...'
+  Info '    3. At the top right, open the configuration menu and choose Import configuration... Pick this file:'
+  Info "         $($script:DesktopFile)"
+  Info '    4. Click Apply Changes, then Save & Restart (or Relaunch now).'
+  Info '    5. When the app opens again, choose the third-party (gateway) option to sign in.'
+}
+function Invoke-DesktopUnconfigure {
+  $removed = $false
+  foreach ($f in @($env:TF_DESKTOP_JSON, (Join-Path $ScriptDir $DesktopName), (Join-Path (Get-Location).Path $DesktopName))) {
+    if (-not $f -or -not (Test-Path -LiteralPath $f)) { continue }
+    Remove-Item -LiteralPath $f -Force; $removed = $true; Info "Deleted $f."
+  }
+  if ((Test-DesktopFound) -or $removed) {
+    Info 'Claude Desktop: if you imported the Traceforce configuration, switch the app back in one of two ways:'
+    Info '  - Sign out, then choose the Anthropic (Claude account) sign-in.'
+    Info '  - Or quit Claude Desktop, then move this folder somewhere else and reopen the app:'
+    Info "      $Desktop3pLib"
+  }
 }
 
 # ---- Codex config.toml --------------------------------------------------------
@@ -583,6 +648,7 @@ function Invoke-Install {
 
   if ($doClaude) { Invoke-ClaudeConfigure }
   if ($doCodex) { Invoke-CodexConfigure }
+  if (-not $CodexOnly) { Invoke-DesktopConfigure }
 
   if (-not $SkipTest) { Info ''; Invoke-Tests $doClaude $doCodex }
   Info ''
@@ -590,6 +656,7 @@ function Invoke-Install {
   Info ('Done. Set up: ' + ($names -join ', '))
   if ($doClaude) { Info '  Claude Code: quit and reopen it. Its /status screen should show the gateway URL.' }
   if ($doCodex) { Info '  Codex: quit and reopen Codex (CLI and app). Codex reads config.toml only when it starts.' }
+  if ($script:DesktopFile -and (Test-DesktopFound)) { Show-DesktopSteps }
   Info 'To undo: powershell -ExecutionPolicy Bypass -File .\setup.ps1 uninstall'
   if ($script:Failed) { Fail 'the settings are written, but a gateway check failed (see above).' }
 }
@@ -607,6 +674,7 @@ function Invoke-Test {
 function Invoke-Uninstall {
   Invoke-ClaudeUnconfigure
   Invoke-CodexUnconfigure
+  Invoke-DesktopUnconfigure
   if (Remove-KeyStore) { Info "Deleted the saved key ($StoreDir)." } else { Info 'No saved key to delete.' }
   Info 'Claude Code goes back to its normal sign-in. Quit and reopen it.'
   Info 'Codex goes back to its previous provider. Quit and reopen Codex (CLI and app).'
@@ -623,6 +691,11 @@ function Show-Status {
   Info ('  Key helper:     ' + $(if ($h -eq $Helper) { 'set by this script' } elseif ($h) { $h } else { '<not set>' }))
   Info ('  Scout on PC:    ' + $(if (Test-Path -LiteralPath $Managed) { 'yes (managed settings found; left untouched)' } else { 'no' }))
   Test-Conflicts
+  Info ''
+  Info 'Claude Desktop'
+  Info ('  App:            ' + $(if (Test-DesktopFound) { 'found' } else { 'not found' }))
+  $dj = Get-DesktopJsonPath
+  Info ('  Import file:    ' + $(if (Test-Path -LiteralPath $dj) { $dj } else { '<not written>' }))
   Info ''
   Info 'Codex'
   Info "  Config file:    $CodexCfg"
