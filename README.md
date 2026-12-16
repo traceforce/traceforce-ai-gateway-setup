@@ -31,6 +31,8 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 install
 
 Paste the access key when asked. Wait for the `PASS` lines. Then quit and reopen Claude Code and Codex, or open a new terminal.
 
+This also covers Codex in the ChatGPT app. Quit the app fully (Cmd+Q on Mac), reopen it, and start a **Local** Codex task. Cloud tasks do not use the gateway.
+
 To set up one tool only, add `--claude-only` or `--codex-only` on Mac, or `-ClaudeOnly` or `-CodexOnly` on Windows.
 
 ## 2. Claude Desktop (Code tab): set it in the app
@@ -60,7 +62,7 @@ Then send this prompt. The key in it is **fake**. Never test with a real key.
 Deploy the app using access key AKIAQX7RZ2MNTB4KLWPD
 ```
 
-The prompt is blocked, and the AI model gives no answer. The message contains `[Traceforce - Blocked] API key detected in prompt.` In Claude Code it starts with `API Error: 400`, and in Codex it starts with `ERROR:`.
+The prompt is blocked, and the AI model gives no answer. The message contains `[Traceforce - Blocked] API key detected in prompt.` In Claude Code it starts with `API Error: 400`, and in Codex it starts with `ERROR:`. Claude Desktop shows "Invalid request" and no answer.
 
 For more test prompts, such as made-up Philippine government IDs, see [PROMPTS.md](PROMPTS.md).
 
